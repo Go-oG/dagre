@@ -1,10 +1,11 @@
 // This is a generated file; do not edit or check into version control.
-FLUTTER_ROOT=/Users/wzp/Develop/FlutterSDK/flutter
-FLUTTER_APPLICATION_PATH=/Users/wzp/Develop/FlutterProject/chart/dagre
+FLUTTER_ROOT=E:\FlutterSDK\flutter
+FLUTTER_APPLICATION_PATH=E:\Code\FlutterProject\dagre
+FLUTTER_FRAMEWORK_SWIFT_PACKAGE_PATH=E:\Code\FlutterProject\dagre\macos\Flutter\ephemeral\Packages\.packages\FlutterFramework
 COCOAPODS_PARALLEL_CODE_SIGN=true
 FLUTTER_BUILD_DIR=build
-FLUTTER_BUILD_NAME=0.0.1
-FLUTTER_BUILD_NUMBER=0.0.1
+FLUTTER_BUILD_NAME=1.0.2
+FLUTTER_BUILD_NUMBER=1.0.2
 DART_OBFUSCATION=false
 TRACK_WIDGET_CREATION=true
 TREE_SHAKE_ICONS=false

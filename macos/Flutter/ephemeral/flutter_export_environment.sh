@@ -1,11 +1,12 @@
 #!/bin/sh
 # This is a generated file; do not edit or check into version control.
-export "FLUTTER_ROOT=/Users/wzp/Develop/FlutterSDK/flutter"
-export "FLUTTER_APPLICATION_PATH=/Users/wzp/Develop/FlutterProject/chart/dagre"
+export "FLUTTER_ROOT=E:\FlutterSDK\flutter"
+export "FLUTTER_APPLICATION_PATH=E:\Code\FlutterProject\dagre"
+export "FLUTTER_FRAMEWORK_SWIFT_PACKAGE_PATH=E:\Code\FlutterProject\dagre\macos\Flutter\ephemeral\Packages\.packages\FlutterFramework"
 export "COCOAPODS_PARALLEL_CODE_SIGN=true"
 export "FLUTTER_BUILD_DIR=build"
-export "FLUTTER_BUILD_NAME=0.0.1"
-export "FLUTTER_BUILD_NUMBER=0.0.1"
+export "FLUTTER_BUILD_NAME=1.0.2"
+export "FLUTTER_BUILD_NUMBER=1.0.2"
 export "DART_OBFUSCATION=false"
 export "TRACK_WIDGET_CREATION=true"
 export "TREE_SHAKE_ICONS=false"

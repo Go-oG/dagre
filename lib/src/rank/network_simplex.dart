@@ -1,69 +1,68 @@
-import 'package:dart_dagre/src/model/props.dart';
+import 'package:collection/collection.dart';
 import 'package:dart_dagre/src/rank/util.dart';
 import 'package:dart_dagre/src/util/list_util.dart';
-import '../graph/graph.dart';
+
 import '../graph/alg/postorder.dart';
 import '../graph/alg/preorder.dart';
+import '../graph/graph.dart';
+import '../model/common.dart';
 import '../util.dart' as util;
 import 'feasible_tree.dart';
 
-void networkSimplex(Graph g) {
-  g = util.simplify(g);
-  longestPath(g);
-  var t = feasibleTree(g);
-  _initLowLimValues(t);
-  _initCutValues(t, g);
+void networkSimplex(LayoutGraph graph) {
+  graph = util.simplify(graph);
+  longestPath(graph);
+  final tree = feasibleTree(graph);
+  _initLowLimValues(tree);
+  _initCutValues(tree, graph);
   Edge? e;
   Edge f;
-  while ((e = leaveEdge(t)) != null) {
-    f = _enterEdge(t, g, e!);
-    _exchangeEdges(t, g, e, f);
-  }
-
-  for (var v in g.nodes) {
-    var np = g.node(v);
-    var np2 = g.node(v);
-    np2[rankK] = np[rankK];
+  while ((e = leaveEdge(tree)) != null) {
+    f = _enterEdge(tree, graph, e!);
+    _exchangeEdges(tree, graph, e, f);
   }
 }
 
-void _initCutValues(Graph t, Graph g) {
-  List<String> vs = postorder(t, t.nodes);
-  vs = List.from(vs.sublist(0, vs.length - 1));
-  for (var v in vs) {
-    _assignCutValue(t, g, v);
+void _initCutValues(Graph<Object, TreeNodeLabel, TreeEdgeLabel> tree, LayoutGraph g) {
+  List<String> vs = postorder(tree, tree.nodes());
+  for (var v in vs.slice(0, vs.length - 1)) {
+    _assignCutValue(tree, g, v);
   }
 }
 
-void _assignCutValue(Graph t, Graph g, String child) {
-  var childLab = t.node(child);
-  var parent = childLab[parentK];
-  t.edge(child, parent)[cutValueK] = _calcCutValue(t, g, child);
+void _assignCutValue(Graph<Object, TreeNodeLabel, TreeEdgeLabel> tree, LayoutGraph g, String child) {
+  final childLab = tree.node(child)!;
+  final parent = childLab.parent;
+  final edge = tree.edge(child, parent);
+  edge?.cutValue = _calcCutValue(tree, g, child);
 }
 
-double _calcCutValue(Graph t, Graph g, String child) {
-  Props childLab = t.node(child);
-  String? parent = childLab[parentK];
-  var childIsTail = true;
-  Props? graphEdge = g.edgeNull(child, parent!);
+double _calcCutValue(Graph<Object, TreeNodeLabel, TreeEdgeLabel> tree, LayoutGraph graph, String child) {
+  final childLab = tree.node(child)!;
+  final parent = childLab.parent!;
+
+  bool childIsTail = true;
+  EdgeAttr? graphEdge = graph.edge(child, parent);
+
   double cutValue = 0;
+
   if (graphEdge == null) {
     childIsTail = false;
-    graphEdge = g.edge(parent, child);
+    graphEdge = graph.edge(parent, child);
   }
-  cutValue = graphEdge[weightK];
+  cutValue = graphEdge!.weight!;
 
-  g.nodeEdges(child)?.forEach((e) {
+  graph.nodeEdges(child)?.forEach((e) {
     bool isOutEdge = e.v == child;
     String other = isOutEdge ? e.w : e.v;
 
     if (other != parent) {
       bool pointsToHead = isOutEdge == childIsTail;
-      num otherWeight = g.edge2(e)[weightK];
+      num otherWeight = graph.edge(e)!.weight!;
 
       cutValue += pointsToHead ? otherWeight : -otherWeight;
-      if (_isTreeEdge(t, child, other)) {
-        var otherCutValue = t.edge(child, other).getD(cutValueK);
+      if (_isTreeEdge(tree, child, other)) {
+        final otherCutValue = tree.edge(child, other)!.cutValue!;
         cutValue += pointsToHead ? -otherCutValue : otherCutValue;
       }
     }
@@ -72,93 +71,66 @@ double _calcCutValue(Graph t, Graph g, String child) {
   return cutValue;
 }
 
-void _initLowLimValues(Graph tree, [String? root]) {
-  root ??= tree.nodes[0];
-  _dfsAssignLowLim2(tree, {}, 1, root);
+void _initLowLimValues(Graph<Object, TreeNodeLabel, TreeEdgeLabel> tree, [String? root]) {
+  root ??= tree.nodes().first;
+  _dfsAssignLowLim(tree, {}, 1, root);
 }
 
-double _dfsAssignLowLim(Graph tree, Map<String, bool> visited, double nextLim, String v, [String? parent]) {
+double _dfsAssignLowLim(
+  Graph<Object, TreeNodeLabel, TreeEdgeLabel> tree,
+  Map<String, bool> visited,
+  double nextLim,
+  String v, [
+  String? parent,
+]) {
   double low = nextLim;
-  Props label = tree.node(v);
-
+  final label = tree.node(v)!;
   visited[v] = true;
+
   tree.neighbors(v)?.forEach((w) {
     if (!visited.containsKey(w)) {
       nextLim = _dfsAssignLowLim(tree, visited, nextLim, w, v);
     }
   });
 
-  label[lowK] = low;
-  label[limK] = nextLim++;
+  label.low = low;
+  label.lim = nextLim++;
   if (parent != null) {
-    label[parentK] = parent;
+    label.parent = parent;
   } else {
-    label.remove(parentK);
+    label.parent = null;
   }
   return nextLim;
 }
 
-void _dfsAssignLowLim2(Graph tree, Map<String, bool> visited, double nextLim, String v, [String? parent]) {
-  List<dynamic> stack = [
-    [
-      nextLim,
-      {valueK: nextLim},
-      v,
-      parent,
-      false
-    ]
-  ];
-  while (stack.isNotEmpty) {
-    var current = stack.removeLast();
-    if (current[4] == true) {
-      var label = tree.node(current[2]);
-      label[lowK] = current[0];
-      label[limK] = current[1][valueK] + 1;
-      if (current[3] != null) {
-        label[parentK] = current[3];
-      } else {
-        label.remove(parentK);
-      }
-    } else if (visited[current[2]] != true) {
-      visited[current[2]] = true;
-      stack.add([current[1][valueK], current[1], current[2], current[3], true]);
-      tree.neighbors(current[2])?.eachRight((w, i) {
-        if (visited[w] != true) {
-          stack.add([current[1][valueK], current[1], w, current[2], false]);
-        }
-      });
-    }
-  }
-}
-
-Edge? leaveEdge(Graph tree) {
-  return tree.edges.find((e) {
-    var value = tree.edge2(e).getD(cutValueK);
+Edge? leaveEdge(Graph<Object, TreeNodeLabel, TreeEdgeLabel> tree) {
+  return tree.edges().find((e) {
+    var value = tree.edge(e)!.cutValue!;
     return value < 0;
   });
 }
 
-Edge _enterEdge(Graph t, Graph g, Edge edge) {
+Edge _enterEdge(Graph<Object, TreeNodeLabel, TreeEdgeLabel> t, LayoutGraph g, Edge edge) {
   var v = edge.v;
   var w = edge.w;
 
-  if (!g.hasEdge2(v, w)) {
+  if (!g.hasEdge(v, w)) {
     v = edge.w;
     w = edge.v;
   }
 
-  var vLabel = t.node(v);
-  var wLabel = t.node(w);
+  final vLabel = t.node(v)!;
+  final wLabel = t.node(w)!;
   var tailLabel = vLabel;
   var flip = false;
 
-  if (vLabel.getD(limK) > wLabel.getD(limK)) {
+  if (vLabel.lim! > wLabel.lim!) {
     tailLabel = wLabel;
     flip = true;
   }
 
-  var candidates = g.edges.filter((edge) {
-    return flip == _isDescendant(t, t.node(edge.v), tailLabel) && flip != _isDescendant(t, t.node(edge.w), tailLabel);
+  var candidates = g.edges().filter((edge) {
+    return flip == _isDescendant(t, t.node(edge.v)!, tailLabel) && flip != _isDescendant(t, t.node(edge.w)!, tailLabel);
   });
 
   return candidates.reduce((acc, edge) {
@@ -169,40 +141,36 @@ Edge _enterEdge(Graph t, Graph g, Edge edge) {
   });
 }
 
-void _exchangeEdges(Graph t, Graph g, Edge e, Edge f) {
+void _exchangeEdges(Graph<Object, TreeNodeLabel, TreeEdgeLabel> t, LayoutGraph g, Edge e, Edge f) {
   var v = e.v;
   var w = e.w;
   t.removeEdge(v, w);
-  t.setEdge2(f.v, f.w, value: Props());
+  t.setEdge(f.v, f.w, TreeEdgeLabel());
   _initLowLimValues(t);
   _initCutValues(t, g);
   _updateRanks(t, g);
 }
 
-void _updateRanks(Graph t, Graph g) {
-  String root = t.nodes.firstWhere((v) {
-    var s = g.node(v).get2(parentK);
-    return s == null;
+void _updateRanks(Graph<Object, TreeNodeLabel, TreeEdgeLabel> tree, LayoutGraph g) {
+  String root = tree.nodes().firstWhere((v) {
+    return tree.node(v)!.parent == null;
   });
 
-  List<String> vs = preorder(t, [root]);
-  vs = List.from(vs.sublist(1));
-  for (var v in vs) {
-    var parent = t.node(v).getS(parentK);
-    var edge = g.edgeNull(v, parent);
+  for (var v in preorder(tree, [root]).slice(1)) {
+    final treeNode = tree.node(v)!;
+    final parent = treeNode.parent!;
+    var edge = g.edge(v, parent);
     var flipped = false;
     if (edge == null) {
       edge = g.edge(parent, v);
       flipped = true;
     }
-    g.node(v)[rankK] = (g.node(parent).getD(rankK) + (flipped ? edge.getD(minLenK) : -edge.getD(minLenK)));
+    g.node(v)?.rank = g.node(parent)!.rank! + (flipped ? edge!.minLen! : -edge!.minLen!);
   }
 }
 
-bool _isTreeEdge(Graph tree, String u, String v) {
-  return tree.hasEdge2(u, v);
-}
+bool _isTreeEdge(Graph<Object, TreeNodeLabel, TreeEdgeLabel> tree, String u, String v) => tree.hasEdge(u, v);
 
-bool _isDescendant(Graph tree, Props vLabel, Props rootLabel) {
-  return rootLabel.getD(lowK) <= vLabel.getD(limK) && vLabel.getD(limK) <= rootLabel.getD(limK);
+bool _isDescendant(Graph<Object, TreeNodeLabel, TreeEdgeLabel> tree, TreeNodeLabel vLabel, TreeNodeLabel rootLabel) {
+  return rootLabel.low! <= vLabel.lim! && vLabel.lim! <= rootLabel.lim!;
 }

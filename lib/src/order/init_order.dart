@@ -1,48 +1,41 @@
-import 'package:dart_dagre/src/model/props.dart';
+import 'package:collection/collection.dart';
 import 'package:dart_dagre/src/util/list_util.dart';
 import 'package:dart_dagre/src/util/util.dart';
-import '../graph/graph.dart';
 
-List<List<String>> initOrder(Graph g) {
+import '../model/common.dart';
+import '../util.dart' as util;
+
+List<List<String>> initOrder(LayoutGraph graph, [NodeCollection oldNodes]) {
   Map<String, bool> visited = {};
-  var simpleNodes = g.nodes.filter((v) {
-    var list=g.children(v);
-    return list==null||list.isEmpty;
+  final simpleNodes = graph.nodes().filter((v) {
+    return graph.children(v).isEmpty;
   });
-  var maxRank = max<int>(simpleNodes.map2((v,i) {
-    return g.node(v).getI(rankK);
-  }))!;
+  final simpleNodesRanks = simpleNodes
+      .map((e) => graph.node(e)!.rank!)
+      .toList();
+  final maxRank = simpleNodesRanks.max;
 
-  List<List<String>> layers = List.from(range(0, maxRank + 1).map<List<String>>((e) {
-    return [];
-  }));
+  List<List<String>> layers = List.from(
+    range(0, maxRank.toInt() + 1).map<List<String>>((e) {
+      return [];
+    }),
+  );
 
-  // void dfs(String v) {
-  //   if (visited.containsKey(v)) return;
-  //   visited[v] = true;
-  //   Props node = g.node(v);
-  //   layers[node.getI(rankK)].add(v);
-  //   g.successors(v)?.forEach(dfs);
-  // }
-
-  dfs(v) {
-    var stack = [v];
-    while (stack.isNotEmpty) {
-      var curr = stack.removeLast();
-      if (visited[curr] != true) {
-        visited[curr] = true;
-        var node = g.node(curr);
-        layers[node.getI(rankK)].add(curr);
-        g.successors(curr)?.eachRight((w, i) {
-          stack.add(w);
-        });
-      }
-    }
+  void dfs(String v) {
+    if (visited.containsKey(v)) return;
+    visited[v] = true;
+    final node = graph.node(v)!;
+    layers[node.rank!.toInt()].add(v);
+    final successors = List<String>.from(graph.successors(v) ?? <String>[])
+      ..sort((a, b) {
+        return util.compareByOldOrder(oldNodes, graph.node(a)!, graph.node(b)!);
+      });
+    successors.forEach(dfs);
   }
 
-  var orderedVs =simpleNodes;
+  var orderedVs = simpleNodes;
   orderedVs.sort((a, b) {
-    return g.node(a).getD(rankK).compareTo(g.node(b).getD(rankK));
+    return graph.node(a)!.rank!.compareTo(graph.node(b)!.rank!);
   });
   orderedVs.forEach(dfs);
   return layers;

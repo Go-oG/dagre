@@ -1,26 +1,30 @@
 import 'dart:math' as math;
 
-import 'package:dart_dagre/src/graph/graph.dart';
-import 'package:dart_dagre/src/model/props.dart';
+import 'package:dart_dagre/src/model/common.dart';
 import 'package:dart_dagre/src/util/list_util.dart';
 
-void parentDummyChains(Graph g) {
-  Map<String, _InnerResult2> postorderNums = _postorder(g);
-  for (var v in g.label.getL<String>(dummyChainsK)) {
-    var node = g.node(v);
-    var edgeObj = node.get<Edge>(edgeObjK);
-    _InnerResult pathData = _findPath(g, postorderNums, edgeObj.v, edgeObj.w);
-    var path = pathData.path;
-    var lca = pathData.lca;
+void parentDummyChains(LayoutGraph graph) {
+  Map<String, PostorderNum> postorderNums = _postorder(graph);
+  final dummyChains = graph.attr()?.dummyChains;
+  if (dummyChains == null) {
+    return;
+  }
+
+  for (var v in dummyChains) {
+    var node = graph.node(v)!;
+    final edgeObj = node.edge!;
+    final pathData = _findPath(graph, postorderNums, edgeObj.v, edgeObj.w);
+    final path = pathData.path;
+    final lca = pathData.lca;
     var pathIdx = 0;
     var pathV = path[pathIdx];
     var ascending = true;
 
     while (v != edgeObj.w) {
-      node = g.node(v);
+      node = graph.node(v)!;
 
       if (ascending) {
-        while ((pathV = path[pathIdx]) != lca && g.node(pathV!).getD(maxRankK) < node.getD(rankK)) {
+        while ((pathV = path[pathIdx]) != lca && graph.node(pathV!)!.maxRank! < node.rank!) {
           pathIdx++;
         }
 
@@ -30,70 +34,62 @@ void parentDummyChains(Graph g) {
       }
 
       if (!ascending) {
-        while (pathIdx < path.length - 1 && g.node((pathV = path[pathIdx + 1])!).getD(minRankK) <= node.getD(rankK)) {
+        while (pathIdx < path.length - 1 && graph.node((path[pathIdx + 1])!)!.minRank! <= node.rank!) {
           pathIdx++;
         }
         pathV = path[pathIdx];
       }
-
-      g.setParent(v, pathV);
-      v = g.successors(v)![0];
+      if (pathV != null) {
+        graph.setParent(v, pathV);
+      }
+      v = graph.successors(v)![0];
     }
   }
 }
 
-// Find a path from v to w through the lowest common ancestor (LCA). Return the
-// full path and the LCA.
-_InnerResult _findPath(Graph g, Map<String, _InnerResult2> postorderNums, String v, String w) {
-  List<String?> vPath = [];
-  List<String> wPath = [];
-  var low = math.min(postorderNums[v]!.low, postorderNums[w]!.low);
-  var lim = math.max(postorderNums[v]!.lim, postorderNums[w]!.lim);
+PathData _findPath(LayoutGraph graph, Map<String, PostorderNum> postorderNums, String v, String w) {
+  final List<String?> vPath = [];
+  final List<String?> wPath = [];
+  final low = math.min(postorderNums[v]!.low, postorderNums[w]!.low);
+  final lim = math.max(postorderNums[v]!.lim, postorderNums[w]!.lim);
   String? parent;
-  String? lca;
-
-  // Traverse up from v to find the LCA
   parent = v;
   do {
-    parent = g.parent(parent!);
+    parent = graph.parent(parent);
     vPath.add(parent);
   } while (parent != null && (postorderNums[parent]!.low > low || lim > postorderNums[parent]!.lim));
-  lca = parent;
+  final lca = parent;
 
-  // Traverse from w to LCA
-  parent = w;
-  while ((parent = g.parent(parent!)) != lca) {
-    wPath.add(parent!);
+  String? wParent = w;
+  while ((wParent = graph.parent(wParent)) != lca) {
+    wPath.add(wParent);
   }
-
-  _InnerResult result = _InnerResult();
-  result.path = vPath.concat(wPath.reversed);
-  result.lca = lca;
-  return result;
+  return PathData(vPath.concat(wPath.reversed), lca);
 }
 
-Map<String, _InnerResult2> _postorder(Graph g) {
-  Map<String, _InnerResult2> result = {};
+Map<String, PostorderNum> _postorder(LayoutGraph g) {
+  Map<String, PostorderNum> result = {};
   var lim = 0;
- void dfs(String v) {
+  void dfs(String v) {
     var low = lim;
-    g.children(v)?.forEach(dfs);
-    _InnerResult2 result2 = _InnerResult2();
-    result2.low = low;
-    result2.lim = lim++;
-    result[v] = result2;
+    g.children(v).forEach(dfs);
+    result[v] = PostorderNum(low, lim++);
   }
 
-  g.children()?.forEach(dfs);
+  g.children().forEach(dfs);
   return result;
 }
 
-class _InnerResult {
+class PathData {
   List<String?> path = [];
   String? lca;
+
+  PathData(this.path, this.lca);
 }
 
-class _InnerResult2 {
-  late int low;
-  late int lim;
+class PostorderNum {
+  int low;
+  int lim;
+
+  PostorderNum(this.low, this.lim);
 }

@@ -1,42 +1,41 @@
-import 'package:dart_dagre/src/graph/graph.dart';
-import 'package:dart_dagre/src/model/enums/dummy.dart';
 import 'package:dart_dagre/src/util.dart';
 
-import 'model/props.dart';
+import 'model/common.dart';
 
-void addBorderSegments(Graph g) {
-  dfs(String v) {
-    var children = g.children(v);
-    var node = g.node(v);
-    if (children!=null) {
+void addBorderSegments(LayoutGraph graph) {
+  void dfs(String v) {
+    final children = graph.children(v);
+    final node = graph.node(v)!;
+    if (children.isNotEmpty) {
       children.forEach(dfs);
     }
-    if (node.hasOwn(minRankK)) {
-      node[borderLeftK] = [];
-      node[borderRightK] = [];
-      for (var rank = node.getI(minRankK), maxRank = node.getI(maxRankK) + 1; rank < maxRank; ++rank) {
-        _addBorderNode(g, "borderLeft", "_bl", v, node, rank);
-        _addBorderNode(g, "borderRight", "_br", v, node, rank);
+    if (node.minRank != null) {
+      node.borderLeft = [];
+      node.borderRight = [];
+      for (var rank = node.minRank!, maxRank = node.maxRank! + 1; rank < maxRank; ++rank) {
+        _addBorderNode(graph, BorderType.borderLeft, "_bl", v, node, rank);
+        _addBorderNode(graph, BorderType.borderRight, "_br", v, node, rank);
       }
     }
   }
-  g.children()?.forEach(dfs);
+
+  graph.children().forEach(dfs);
 }
 
-void _addBorderNode(Graph g, String prop, String prefix, String sg, Props sgNode, int rank) {
-  var label = Props();
-  label[widthK] = 0;
-  label[heightK] = 0;
-  label[rankK] = rank;
-  label[borderTypeK] = prop;
+void _addBorderNode(LayoutGraph g, BorderType prop, String prefix, String sg, NodeAttr sgNode, int rank) {
+  final label = NodeAttr(width: 0, height: 0, rank: rank, borderType: prop);
+  final bl = prop == BorderType.borderLeft ? sgNode.borderLeft : sgNode.borderRight;
 
-  List<String> bl = prop == 'borderLeft' ? sgNode[borderLeftK] : sgNode[borderRightK];
+  final prev = bl != null && rank > 0 && rank - 1 < bl.length ? bl[rank - 1] : null;
+  final curr = addDummyNode(g, Dummy.border, label, prefix);
 
-  var prev = (rank - 1 < bl.length ? bl[rank - 1] : null);
-  var curr = addDummyNode(g, Dummy.border, label, prefix);
+  while (bl!.length <= rank) {
+    bl.add('');
+  }
   bl[rank] = curr;
+
   g.setParent(curr, sg);
-  if (prev != null) {
-    g.setEdge2(prev, curr, value:{weightK:1}.toProps);
+  if (prev != null && prev.isNotEmpty) {
+    g.setEdge(prev, curr, EdgeAttr(weight: 1));
   }
 }

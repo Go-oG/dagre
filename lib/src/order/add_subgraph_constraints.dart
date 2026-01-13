@@ -1,11 +1,12 @@
 import '../graph/graph.dart';
 
-void addSubgraphConstraints(Graph g, Graph cg, List<String> vs) {
+void addSubgraphConstraints(Graph g, Graph constraintGraph, List<String> vs) {
   Map<String, String> prev = {};
   String? rootPrev;
   for (var v in vs) {
     String? child = g.parent(v);
     String? parent, prevChild;
+
     while (child != null) {
       parent = g.parent(child);
       if (parent != null) {
@@ -16,7 +17,7 @@ void addSubgraphConstraints(Graph g, Graph cg, List<String> vs) {
         rootPrev = child;
       }
       if (prevChild != null && prevChild != child) {
-        cg.setEdge2(prevChild, child);
+        constraintGraph.setEdge(prevChild, child);
         break;
       }
       child = parent;

@@ -1,531 +1,536 @@
-import 'package:dart_dagre/src/model/props.dart';
-import 'package:dart_dagre/src/util/list_util.dart';
-import 'package:flutter/widgets.dart';
-import '../model/graph_label.dart';
+const String _defaultEdgeName = '\x00';
+const String _graphNode = '\x00';
+const String _edgeKeyDelim = '\x01';
 
-class Graph {
-  static const String _defaultEdgeId = "\x00";
-  static const String _edgeKeyDelim = "\x01";
-  static const String _graphNodeId = "\x00";
-  final bool isDirected;
-  final bool isMultiGraph;
-  final bool isCompound;
+typedef NodeLabelFactory<T> = T? Function(String v);
+typedef EdgeLabelFactory<T> = T? Function(String v, String w, [String? name]);
 
-  // 图本身的属性
-  GraphLabel? _label;
+class Edge {
+  final String v;
+  final String w;
+  final String? name;
 
-  GraphLabel get label => _label!;
+  const Edge({required this.v, required this.w, this.name});
+}
 
-  GraphLabel? get label2 => _label;
+class Graph<GL, NL, EL> {
+  final bool directed;
+  final bool multigraph;
+  final bool compound;
 
-  set label(GraphLabel? newLabel) {
-    _label = newLabel;
-  }
+  GL? _attr;
 
-  //v->label
-  final Map<String, Props?> _nodes = {};
-
-  // v-> edgeObj
-  final Map<String, Map<String, Edge>> _in = {};
-
-  // u -> v -> Number
-  final Map<String, Map<String, int>> _preds = {};
-
-  // v -> edgeObj
-  final Map<String, Map<String, Edge>> _out = {};
-
-  // v -> w -> Number
-  final Map<String, Map<String, int>> _sucs = {};
-
-  // edgeId -> EdgeObj
-  final Map<String, Edge> _edgeObjs = {};
-
-  // edgeId -> EdgeValue
-  final Map<String, Props?> _edgeLabels = {};
-
-  // nodeId -> edgeObj
-  Map<String, String> _parent = {};
-
-  Map<String, Map<String, bool>> _children = {};
+  final Map<String, NL?> _nodes = <String, NL?>{};
+  final Map<String, Map<String, Edge>> _in = <String, Map<String, Edge>>{};
+  final Map<String, Map<String, int>> _preds = <String, Map<String, int>>{};
+  final Map<String, Map<String, Edge>> _out = <String, Map<String, Edge>>{};
+  final Map<String, Map<String, int>> _sucs = <String, Map<String, int>>{};
+  final Map<String, Edge> _edgeObjs = <String, Edge>{};
+  final Map<String, EL?> _edgeLabels = <String, EL?>{};
 
   int _nodeCount = 0;
   int _edgeCount = 0;
 
-  Props? Function(String)? _defaultNodeLabelFun;
+  Map<String, String>? _parent;
+  Map<String, Map<String, bool>>? _children;
 
-  Props Function(String, String, String?)? _defaultEdgeLabelFun;
+  NodeLabelFactory<NL> _defaultNodeLabelFn = _defaultNodeLabel;
+  EdgeLabelFactory<EL> _defaultEdgeLabelFn = _defaultEdgeLabel;
 
   Graph({
-    this.isDirected = true,
-    this.isMultiGraph = false,
-    this.isCompound = false,
+    this.directed = true,
+    this.multigraph = false,
+    this.compound = false,
   }) {
-    if (isCompound) {
-      _parent = {};
-      _children = {};
-      _children[_graphNodeId] = {};
+    if (compound) {
+      _parent = <String, String>{};
+      _children = <String, Map<String, bool>>{};
+      _children![_graphNode] = <String, bool>{};
     }
   }
 
-  Graph setDefaultNodePropsFun(Props? Function(String) newDefault) {
-    _defaultNodeLabelFun = newDefault;
+  static T? _defaultNodeLabel<T>(String _) => null;
+
+  static T? _defaultEdgeLabel<T>(String _, String __, [String? ___]) => null;
+
+  bool get isDirected => directed;
+
+  bool get isMultigraph => multigraph;
+
+  bool get isCompound => compound;
+
+  Graph<GL, NL, EL> createGraph({
+    required bool directed,
+    required bool multigraph,
+    required bool compound,
+  }) {
+    return Graph<GL, NL, EL>(
+      directed: directed,
+      multigraph: multigraph,
+      compound: compound,
+    );
+  }
+
+  Graph<GL, NL, EL> setGraph(GL? label) {
+    _attr = label;
     return this;
   }
 
-  Graph setDefaultEdgeLabelFun(Props Function(String, String, String?) newDefault) {
-    _defaultEdgeLabelFun = newDefault;
+  GL? attr() => _attr;
+
+  Graph<GL, NL, EL> setDefaultNodeLabel(Object labelOrFn) {
+    if (labelOrFn is Function) {
+      _defaultNodeLabelFn = labelOrFn as NodeLabelFactory<NL>;
+    } else {
+      _defaultNodeLabelFn = (_) => labelOrFn as NL;
+    }
     return this;
   }
 
-  Graph setDefaultNodeLabel(String label) {
-    var type = Props()..value = label;
-    _defaultNodeLabelFun = (v) => type;
+  int nodeCount() => _nodeCount;
+
+  List<String> nodes() => _nodes.keys.toList();
+
+  List<String> sources() {
+    return nodes().where((v) => (_in[v] ?? const {}).isEmpty).toList();
+  }
+
+  List<String> sinks() {
+    return nodes().where((v) => (_out[v] ?? const {}).isEmpty).toList();
+  }
+
+  Graph setNodes(List<String> names, [NL? attr]) {
+    for (final v in names) {
+      setNode(v, attr);
+    }
     return this;
   }
 
-  Graph setDefaultEdgeLabel(String newDefault) {
-    var type = Props()..value = newDefault;
-    _defaultEdgeLabelFun = (a, b, c) => type;
-    return this;
-  }
-
-  int get nodeCount => _nodeCount;
-
-  List<String> get nodes => List.from(_nodes.keys);
-
-  Iterable<String> get nodesIterable => _nodes.keys;
-
-  List<String> get sources {
-    return nodes.filter((v) {
-      var t = _in[v];
-      return t == null || t.isEmpty;
-    });
-  }
-
-  List<String> get sinks {
-    return nodes.filter((v) {
-      var vv=_out[v];
-      return vv==null||vv.isEmpty;
-    });
-  }
-
-  Graph setNodes(List<String> vs, [Props? value]) {
-    var self = this;
-    vs.each((v, i) {
-      self.setNode(v, value);
-    });
-    return this;
-  }
-
-  Graph setNode(String v, [Props? value]) {
-    if (_nodes.containsKey(v)) {
-      if (value != null) {
-        _nodes[v] = value;
+  Graph<GL, NL, EL> setNode(String name, [NL? attr]) {
+    if (_nodes.containsKey(name)) {
+      if (attr != null) {
+        _nodes[name] = attr;
       }
       return this;
     }
-    _nodes[v] = value ?? _defaultNodeLabelFun?.call(v);
-    if (isCompound) {
-      _parent[v] = _graphNodeId;
-      _children[v] = {};
-      Map<String, bool> m = _children[_graphNodeId] ?? {};
-      _children[_graphNodeId] = m;
-      m[v] = true;
+
+    _nodes[name] = attr ?? _defaultNodeLabelFn(name);
+
+    if (compound) {
+      _parent![name] = _graphNode;
+      _children![name] = <String, bool>{};
+      _children![_graphNode]![name] = true;
     }
-    _in[v] = {};
-    _preds[v] = {};
-    _out[v] = {};
-    _sucs[v] = {};
-    ++_nodeCount;
+
+    _in[name] = <String, Edge>{};
+    _preds[name] = <String, int>{};
+    _out[name] = <String, Edge>{};
+    _sucs[name] = <String, int>{};
+    _nodeCount += 1;
     return this;
   }
 
-  Props node(String nodeId) {
-    return _nodes[nodeId]!;
-  }
+  NL? node(String name) => _nodes[name];
 
-  Props? nodeNull(String nodeId) {
-    return _nodes[nodeId];
-  }
+  bool hasNode(String name) => _nodes.containsKey(name);
 
-  Graph setParent(String id, [String? parent]) {
-    if (!isCompound) {
-      throw FlutterError("Cannot set parent in a non-compound graph");
+  Graph<GL, NL, EL> removeNode(String name) {
+    if (_nodes.containsKey(name)) {
+      void removeEdgeById(String e) => removeEdge(_edgeObjs[e]!);
+
+      _nodes.remove(name);
+
+      if (isCompound) {
+        _removeFromParentsChildList(name);
+        _parent!.remove(name);
+        for (final child in children(name)) {
+          setParent(child);
+        }
+        _children!.remove(name);
+      }
+
+      for (final e in (_in[name] ?? const {}).keys.toList()) {
+        removeEdgeById(e);
+      }
+      _in.remove(name);
+      _preds.remove(name);
+
+      for (final e in (_out[name] ?? const {}).keys.toList()) {
+        removeEdgeById(e);
+      }
+      _out.remove(name);
+      _sucs.remove(name);
+
+      _nodeCount -= 1;
     }
+
+    return this;
+  }
+
+  Graph<GL, NL, EL> setParent(String v, [String? parent]) {
+    if (!isCompound) {
+      throw StateError('Cannot set parent in a non-compound graph');
+    }
+
     if (parent == null) {
-      parent = _graphNodeId;
+      parent = _graphNode;
     } else {
       String? ancestor = parent;
       while (ancestor != null) {
-        ancestor = this.parent(ancestor);
-        if (ancestor == id) {
-          throw FlutterError('Setting  $parent   as parent of $id  would create a cycle');
+        if (ancestor == v) {
+          throw StateError(
+            'Setting $parent as parent of $v would create a cycle',
+          );
         }
+        ancestor = this.parent(ancestor);
       }
       setNode(parent);
     }
-    setNode(id);
-    _removeFromParentsChildList(id);
-    _parent[id] = parent;
-
-    Map<String, bool> m = _children[parent] ?? {};
-    _children[parent] = m;
-    m[id] = true;
+    setNode(v);
+    _removeFromParentsChildList(v);
+    _parent![v] = parent;
+    _children![parent]![v] = true;
     return this;
   }
 
-  void _removeFromParentsChildList(String? v) {
-    _children[_parent[v]]?.remove(v);
-  }
-
-  String? parent(String v) {
+  String? parent(String? v) {
     if (isCompound) {
-      var parent = _parent[v];
-      if (parent != _graphNodeId) {
-        return parent;
+      final p = _parent![v];
+      if (p != _graphNode) {
+        return p;
       }
     }
     return null;
   }
 
+  List<String> children([String v = _graphNode]) {
+    if (isCompound) {
+      final c = _children![v];
+      if (c != null) {
+        return c.keys.toList();
+      }
+      return <String>[];
+    }
+
+    if (v == _graphNode) {
+      return nodes();
+    }
+
+    if (hasNode(v)) {
+      return <String>[];
+    }
+
+    return <String>[];
+  }
+
   List<String>? predecessors(String v) {
-    var predsV = _preds[v];
-    if (predsV != null) {
-      return List.from(predsV.keys);
+    final p = _preds[v];
+    if (p != null) {
+      return p.keys.toList();
     }
     return null;
   }
 
   List<String>? successors(String v) {
-    var sucsV = _sucs[v];
-    if (sucsV != null) {
-      return List.from(sucsV.keys);
+    final s = _sucs[v];
+    if (s != null) {
+      return s.keys.toList();
     }
     return null;
-  }
-
-  bool isLeaf(v) {
-    List<String>? neighborsv;
-    if (isDirected) {
-      neighborsv = successors(v);
-    } else {
-      neighborsv = neighbors(v);
-    }
-    return neighborsv == null || neighborsv.isEmpty;
-  }
-
-  ///根据EdgeObj 对象获取对应的Value
-  Props edge(String v, String w, [String? name]) {
-    return edgeNull(v, w, name)!;
-  }
-
-  Props edge2(Edge obj) {
-    return edge2Null(obj)!;
-  }
-
-  Props? edgeNull(String v, String w, [String? name]) {
-    var e = edgeArgsToId(isDirected, v, w, name);
-    return _edgeLabels[e];
-  }
-
-  Props? edge2Null(Edge obj) {
-    return edge(obj.v, obj.w, obj.id);
-  }
-
-  int get edgeCount => _edgeCount;
-
-  ///返回所有的EdgeObj对象
-  List<Edge> get edges {
-    return List.from(_edgeObjs.values);
-  }
-
-  Iterable<Edge> get edgesIterable {
-    return _edgeObjs.values;
-  }
-
-  bool hasEdge(Edge edge) {
-    var e = edgeObjToId(isDirected, edge);
-    return _edgeObjs[e] != null;
-  }
-
-  bool hasEdge2(String v, String w, [String? id]) {
-    var e = edgeArgsToId(isDirected, v, w, id);
-    return _edgeObjs[e] != null;
-  }
-
-  List<Edge>? inEdges(String v, [String? u]) {
-    var inV = _in[v];
-    if (inV != null && inV.isNotEmpty) {
-      List<Edge> edges = List.from(inV.values);
-      if (u == null) {
-        return edges;
-      }
-      return edges.filter((edge) {
-        return edge.v == u;
-      });
-    }
-    return null;
-  }
-
-  List<Edge>? outEdges(String v, [String? w]) {
-    var outV = _out[v];
-    if (outV != null) {
-      List<Edge> edges = List.from(outV.values);
-      if (w == null) {
-        return edges;
-      }
-      return edges.filter((edge) {
-        return edge.w == w;
-      });
-    }
-    return null;
-  }
-
-  Graph removeEdge(String v, String w, [String? name]) {
-    var e = edgeArgsToId(isDirected, v, w, name);
-    var edge = _edgeObjs[e];
-    if (edge != null) {
-      v = edge.v;
-      w = edge.w;
-      _edgeLabels.remove(e);
-      _edgeObjs.remove(e);
-      decrementOrRemoveEntry(_preds[w], v);
-      decrementOrRemoveEntry(_sucs[v], w);
-      _in[w]?.remove(e);
-      _out[v]?.remove(e);
-      _edgeCount--;
-    }
-    return this;
-  }
-
-  Graph removeEdge2(Edge? v) {
-    if (v == null) {
-      return this;
-    }
-    return removeEdge(v.v, v.w, v.id);
-  }
-
-  Graph setEdge(Edge edge, [Props? value]) {
-    return _setEdgeInner(edge.v, edge.w, edge.id, value);
-  }
-
-  Graph setEdge2(String v, String w, {String? name, Props? value}) {
-    return _setEdgeInner(v, w, name, value);
-  }
-
-  Graph _setEdgeInner(String v, String w, String? name, Props? value) {
-    var e = edgeArgsToId(isDirected, v, w, name);
-    if (_edgeLabels.containsKey(e)) {
-      if (value != null) {
-        _edgeLabels[e] = value;
-      }
-      return this;
-    }
-    if (!(name == null || name.isEmpty) && !isMultiGraph) {
-      throw FlutterError("Cannot set a named edge when isMultigraph = false");
-    }
-
-    setNode(v);
-    setNode(w);
-    _edgeLabels[e] = value ?? _defaultEdgeLabelFun?.call(v, w, name);
-    var edgeObj = edgeArgsToObj(isDirected, v, w, name);
-    v = edgeObj.v;
-    w = edgeObj.w;
-    _edgeObjs[e] = edgeObj;
-    incrementOrInitEntry(_preds[w]!, v);
-    incrementOrInitEntry(_sucs[v]!, w);
-
-    var map = _in[w] ?? {};
-    _in[w] = map;
-    map[e] = edgeObj;
-
-    map = _out[v] ?? {};
-    _out[v] = map;
-    map[e] = edgeObj;
-    _edgeCount++;
-    return this;
-  }
-
-  List<String>? children([String nodeId = _graphNodeId]) {
-    if (isCompound) {
-      var children = _children[nodeId];
-      if (children != null) {
-        return List.from(children.keys);
-      }
-    } else if (nodeId == _graphNodeId) {
-      return nodes;
-    } else if (hasNode(nodeId)) {
-      return [];
-    }
-    return null;
-  }
-
-  bool hasNode(String v) {
-    return _nodes.containsKey(v);
   }
 
   List<String>? neighbors(String v) {
-    var preds = predecessors(v);
-    if (preds != null) {
-      Set<String> ds = Set.from(preds);
-      successors(v)?.forEach((e) {
-        ds.add(e);
-      });
-      return List.from(ds);
+    final preds = predecessors(v);
+    if (preds == null) {
+      return null;
     }
-    return null;
+
+    final union = <String>{...preds};
+    final succs = successors(v) ?? const <String>[];
+    union.addAll(succs);
+    return union.toList();
   }
 
-  Graph removeNode(String v) {
-    if (_nodes.containsKey(v)) {
-      _nodes.remove(v);
-      if (isCompound) {
-        _removeFromParentsChildList(v);
-        _parent.remove(v);
-        children(v)?.forEach((child) {
-          setParent(child);
-        });
-        _children.remove(v);
-      }
-
-      List<String> kl = List.from((_in[v] ?? {}).keys);
-      for (var e in kl) {
-        removeEdge2(_edgeObjs[e]);
-      }
-      _in.remove(v);
-      _preds.remove(v);
-
-      kl = List.from((_out[v] ?? {}).keys);
-      for (var e in kl) {
-        removeEdge2(_edgeObjs[e]);
-      }
-      _out.remove(v);
-      _sucs.remove(v);
-      --_nodeCount;
-    }
-    return this;
+  bool isLeaf(String v) {
+    final n = isDirected ? successors(v) : neighbors(v);
+    return (n ?? const <String>[]).isEmpty;
   }
 
-  Graph filterNodes(bool Function(String) filter) {
-    var copy = Graph(isDirected: isDirected, isMultiGraph: isMultiGraph, isCompound: isCompound);
-    copy.label = label;
-
+  Graph<GL, NL, EL> filterNodes(bool Function(String v) filter) {
+    final copy = createGraph(
+      directed: directed,
+      multigraph: multigraph,
+      compound: compound,
+    );
+    final g = attr();
+    if (g != null) {
+      copy.setGraph(g);
+    }
     _nodes.forEach((v, value) {
       if (filter(v)) {
         copy.setNode(v, value);
       }
     });
 
-    _edgeObjs.forEach((s, e) {
+    for (final e in _edgeObjs.values) {
       if (copy.hasNode(e.v) && copy.hasNode(e.w)) {
-        copy.setEdge(e, edge(e.v, e.w, e.id));
+        copy.setEdge(e, edge(e));
       }
-    });
+    }
 
-    Map<String, String?> parents = {};
-    findParent(v) {
-      var parent = this.parent(v);
-      if (parent == null || copy.hasNode(parent)) {
-        parents[v] = parent;
-        return parent;
-      } else if (parents.containsKey(parent)) {
-        return parents[parent];
-      } else {
-        return findParent(parent);
+    final parents = <String, String?>{};
+
+    String? findParent(String v) {
+      final p = parent(v);
+      if (p == null || copy.hasNode(p)) {
+        parents[v] = p;
+        return p;
       }
+      if (parents.containsKey(p)) {
+        return parents[p];
+      }
+      return findParent(p);
     }
 
     if (isCompound) {
-      for (var v in copy.nodes) {
+      for (final v in copy.nodes()) {
         copy.setParent(v, findParent(v));
       }
     }
+
     return copy;
   }
 
-  Graph setPath(List<String> idList, [Props? value]) {
-    for (int i = 1; i < idList.length; i++) {
-      String v = idList[i - 1];
-      String w = idList[i];
-      _setEdgeInner(v, w, null, value);
+  Graph<GL, NL, EL> setDefaultEdgeLabel(Object labelOrFn) {
+    if (labelOrFn is Function) {
+      _defaultEdgeLabelFn = labelOrFn as EdgeLabelFactory<EL>;
+    } else {
+      _defaultEdgeLabelFn = (_, __, [___]) => labelOrFn as EL;
     }
     return this;
   }
 
-  List<Edge>? nodeEdges(String v, [String? w]) {
-    var values = inEdges(v, w);
-    if (values != null) {
-      var list = outEdges(v, w);
-      if (list != null) {
-        values.addAll(list);
+  int edgeCount() => _edgeCount;
+
+  List<Edge> edges() => _edgeObjs.values.toList();
+
+  Graph<GL, NL, EL> setPath(List<String> nodes, [EL? label]) {
+    if (nodes.isEmpty) {
+      throw StateError('Cannot create a path from an empty node list');
+    }
+    for (var i = 0; i < nodes.length - 1; i++) {
+      final v = nodes[i];
+      final w = nodes[i + 1];
+      setEdge(v, w, label);
+    }
+    return this;
+  }
+
+  Graph<GL, NL, EL> setEdge(Object v, [Object? w, EL? label, String? name]) {
+    late String vStr;
+    late String wStr;
+    String? nameStr;
+    EL? edgeValue;
+    var valueSpecified = false;
+
+    if (v is Edge) {
+      vStr = v.v;
+      wStr = v.w;
+      nameStr = v.name;
+      if (w != null) {
+        edgeValue = (w is EL) ? w as EL : null;
+        valueSpecified = true;
       }
-      return values;
+    } else {
+      vStr = '$v';
+      wStr = '$w';
+      nameStr = name;
+      if (label != null) {
+        edgeValue = label;
+        valueSpecified = true;
+      }
+    }
+
+    final e = _edgeArgsToId(isDirected, vStr, wStr, nameStr);
+    if (_edgeLabels.containsKey(e)) {
+      if (valueSpecified) {
+        _edgeLabels[e] = edgeValue;
+      }
+      return this;
+    }
+
+    if (nameStr != null && !isMultigraph) {
+      throw StateError('Cannot set a named edge when isMultigraph = false');
+    }
+
+    setNode(vStr);
+    setNode(wStr);
+
+    _edgeLabels[e] = valueSpecified
+        ? edgeValue
+        : _defaultEdgeLabelFn(vStr, wStr, nameStr);
+
+    final edgeObj = _edgeArgsToObj(isDirected, vStr, wStr, nameStr);
+    vStr = edgeObj.v;
+    wStr = edgeObj.w;
+
+    _edgeObjs[e] = edgeObj;
+    _incrementOrInitEntry(_preds[wStr]!, vStr);
+    _incrementOrInitEntry(_sucs[vStr]!, wStr);
+    _in[wStr]![e] = edgeObj;
+    _out[vStr]![e] = edgeObj;
+    _edgeCount += 1;
+    return this;
+  }
+
+  EL? edge(dynamic v, [String? w, String? name]) {
+    final e = v is Edge
+        ? _edgeObjToId(isDirected, v)
+        : _edgeArgsToId(isDirected, '$v', '$w', name);
+    return _edgeLabels[e];
+  }
+
+  Object? edgeAsObj(dynamic v, [String? w, String? name]) {
+    final edgeLabel = v is Edge ? edge(v) : edge(v, w, name);
+
+    if (edgeLabel != null &&
+        edgeLabel is! num &&
+        edgeLabel is! String &&
+        edgeLabel is! bool) {
+      return edgeLabel;
+    }
+
+    return <String, dynamic>{'label': edgeLabel};
+  }
+
+  bool hasEdge(dynamic v, [String? w, String? name]) {
+    final e = v is Edge
+        ? _edgeObjToId(isDirected, v)
+        : _edgeArgsToId(isDirected, '$v', '$w', name);
+    return _edgeLabels.containsKey(e);
+  }
+
+  Graph removeEdge(dynamic v, [String? w, String? name]) {
+    final e = v is Edge
+        ? _edgeObjToId(isDirected, v)
+        : _edgeArgsToId(isDirected, '$v', '$w', name);
+
+    final edgeObj = _edgeObjs[e];
+    if (edgeObj != null) {
+      final vStr = edgeObj.v;
+      final wStr = edgeObj.w;
+      _edgeLabels.remove(e);
+      _edgeObjs.remove(e);
+      _decrementOrRemoveEntry(_preds[wStr]!, vStr);
+      _decrementOrRemoveEntry(_sucs[vStr]!, wStr);
+      _in[wStr]!.remove(e);
+      _out[vStr]!.remove(e);
+      _edgeCount -= 1;
+    }
+
+    return this;
+  }
+
+  List<Edge>? inEdges(String v, [String? w]) {
+    if (isDirected) {
+      return _filterEdges(_in[v], v, w);
+    }
+    return nodeEdges(v, w);
+  }
+
+  List<Edge>? outEdges(String v, [String? w]) {
+    if (isDirected) {
+      return _filterEdges(_out[v], v, w);
+    }
+    return nodeEdges(v, w);
+  }
+
+  List<Edge>? nodeEdges(String v, [String? w]) {
+    if (_nodes.containsKey(v)) {
+      final merged = <String, Edge>{}
+        ..addAll(_in[v] ?? const <String, Edge>{})
+        ..addAll(_out[v] ?? const <String, Edge>{});
+      return _filterEdges(merged, v, w);
     }
     return null;
   }
 
-  void incrementOrInitEntry(Map<String, int> map, String k) {
-    int? v = map[k];
-    if (v != null) {
-      map[k] = v + 1;
-    } else {
-      map[k] = 1;
+  void _removeFromParentsChildList(String v) {
+    final p = _parent?[v];
+    if (p != null) {
+      _children?[p]?.remove(v);
     }
   }
 
-  void decrementOrRemoveEntry(Map<String, int>? map, String k) {
-    if (map == null) {
-      return;
+  List<Edge>? _filterEdges(
+    Map<String, Edge>? setV,
+    String localEdge, [
+    String? remoteEdge,
+  ]) {
+    if (setV == null) {
+      return null;
     }
-    int? v = map[k];
-    if (v != null) {
-      v -= 1;
-      map[k] = v;
-    }
-    if (v == null || v == 0) {
-      map.remove(k);
-    }
-  }
 
-  String edgeArgsToId(bool isDirected, String v_, String? w_, [String? edgeId]) {
-    String v = v_;
-    String w = w_ ?? '';
-    int t = v.compareTo(w);
-    if (!isDirected && t > 0) {
-      var tmp = v;
-      v = w;
-      w = tmp;
+    final edges = setV.values.toList();
+    if (remoteEdge == null) {
+      return edges;
     }
-    return v + _edgeKeyDelim + w + _edgeKeyDelim + ((edgeId == null || edgeId.isEmpty) ? _defaultEdgeId : edgeId);
-  }
 
-  Edge edgeArgsToObj(bool isDirected, String v_, String w_, [String? edgeId]) {
-    var v = v_;
-    var w = w_;
-    int t = v.compareTo(w);
-    if (!isDirected && t > 0) {
-      var tmp = v;
-      v = w;
-      w = tmp;
-    }
-    return Edge(v: v, w: w, id: edgeId);
-  }
-
-  String edgeObjToId(bool isDirected, Edge obj) {
-    return edgeArgsToId(isDirected, obj.v, obj.w, obj.id);
+    return edges
+        .where(
+          (edge) =>
+              (edge.v == localEdge && edge.w == remoteEdge) ||
+              (edge.v == remoteEdge && edge.w == localEdge),
+        )
+        .toList();
   }
 }
 
-class Edge {
-  final String v;
-  final String w;
-  final String? id;
-
-  const Edge({required this.v, required this.w, this.id});
-
-  @override
-  String toString() {
-
-    return "id:$id,v:$v,w:$w";
+void _incrementOrInitEntry(Map<String, int> map, String k) {
+  if (map.containsKey(k)) {
+    map[k] = map[k]! + 1;
+  } else {
+    map[k] = 1;
   }
+}
+
+void _decrementOrRemoveEntry(Map<String, int> map, String k) {
+  if (map.containsKey(k)) {
+    final next = map[k]! - 1;
+    if (next == 0) {
+      map.remove(k);
+    } else {
+      map[k] = next;
+    }
+  }
+}
+
+String _edgeArgsToId(bool isDirected, String v_, String w_, [String? name]) {
+  var v = v_;
+  var w = w_;
+
+  if (!isDirected && v.compareTo(w) > 0) {
+    final tmp = v;
+    v = w;
+    w = tmp;
+  }
+
+  return '$v$_edgeKeyDelim$w$_edgeKeyDelim${name ?? _defaultEdgeName}';
+}
+
+Edge _edgeArgsToObj(bool isDirected, String v_, String w_, [String? name]) {
+  var v = v_;
+  var w = w_;
+
+  if (!isDirected && v.compareTo(w) > 0) {
+    final tmp = v;
+    v = w;
+    w = tmp;
+  }
+
+  return Edge(v: v, w: w, name: name);
+}
+
+String _edgeObjToId(bool isDirected, Edge edgeObj) {
+  return _edgeArgsToId(isDirected, edgeObj.v, edgeObj.w, edgeObj.name);
 }

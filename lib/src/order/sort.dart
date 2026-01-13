@@ -1,54 +1,85 @@
-import 'package:dart_dagre/src/model/tmp/split.dart';
-import '../model/tmp/resolve_conflicts_result.dart';
+import 'package:collection/collection.dart';
+import 'package:dart_dagre/src/order/model.dart';
 import 'package:dart_dagre/src/util.dart' as util;
 
-ResolveConflictsResult sort(List<ResolveConflictsResult> entries, bool biasRight) {
-  Split<ResolveConflictsResult> parts = util.partition<ResolveConflictsResult>(entries, (entry) {
+import '../graph/graph.dart';
+import '../model/common.dart';
+
+OrderResult sort(
+  List<OrderEntry> entries, [
+  Object? reversedPairsOrBias,
+  NodeCollection oldNodes,
+  Graph? graph,
+  bool biasRight = false,
+]) {
+  var reversedPairs = <String, OrderEntry>{};
+  if (reversedPairsOrBias is bool) {
+    biasRight = reversedPairsOrBias;
+  } else if (reversedPairsOrBias is Map<String, OrderEntry>) {
+    reversedPairs = reversedPairsOrBias;
+  }
+  final parts = util.partition(entries, (entry) {
     return entry.barycenter != null;
   });
-  List<ResolveConflictsResult> sortable = parts.lhs;
-  List<ResolveConflictsResult> unsortable=parts.rhs;
-  unsortable.sort((a,b){
-    return (b.i).compareTo(a.i);
-  });
+  List<OrderEntry> sortable = parts.lhs;
+  List<OrderEntry> unsortable = parts.rhs
+    ..sort((a, b) {
+      return b.i.compareTo(a.i);
+    });
 
-  List<String> vs = [];
+  List<List<String>> vs = [];
   num sum = 0, weight = 0;
   int vsIndex = 0;
-  sortable.sort(_compareWithBias(biasRight));
+
+  sortable.sort(_compareWithOldOrder(graph, oldNodes, biasRight));
+  for (var entry in reversedPairs.entries) {
+    final index = sortable.indexWhere((item) => item.vs.firstOrNull == entry.key);
+    sortable.insert(index + 1, entry.value);
+  }
   vsIndex = _consumeUnsortable(vs, unsortable, vsIndex);
   for (var entry in sortable) {
     vsIndex += entry.vs.length;
-    vs.addAll(entry.vs);
-    sum += entry.barycenter! * entry.weight;
-    weight += entry.weight;
+    vs.add(entry.vs);
+    sum += entry.barycenter! * entry.weight!;
+    weight += entry.weight!;
     vsIndex = _consumeUnsortable(vs, unsortable, vsIndex);
   }
-  ResolveConflictsResult result = ResolveConflictsResult();
-  result.vs = List.from(vs);
-  if (weight!=0) {
+  final result = OrderResult(vs: vs.flattenedToList);
+  if (weight != 0) {
     result.barycenter = sum / weight;
-    result.weight = weight;
+    result.weight = weight.toDouble();
   }
   return result;
 }
 
-int _consumeUnsortable(List<String> vs, List<ResolveConflictsResult> unsortable, int index) {
-  ResolveConflictsResult last;
+int _consumeUnsortable(List<List<String>> vs, List<OrderEntry> unsortable, int index) {
+  OrderEntry? last;
   while (unsortable.isNotEmpty && (last = unsortable.last).i <= index) {
     unsortable.removeLast();
-    vs.addAll(last.vs);
+    vs.add(last.vs);
     index++;
   }
   return index;
 }
 
-int Function(ResolveConflictsResult, ResolveConflictsResult) _compareWithBias(bool bias) {
+int Function(OrderEntry, OrderEntry) _compareWithOldOrder(Graph? graph, NodeCollection oldNodes, bool bias) {
   return (entryV, entryW) {
     if (entryV.barycenter! < entryW.barycenter!) {
       return -1;
     } else if (entryV.barycenter! > entryW.barycenter!) {
       return 1;
+    }
+    final nodeVId = entryV.vs.firstOrNull;
+    final nodeWId = entryW.vs.firstOrNull;
+    if (graph != null && nodeVId != null && nodeWId != null) {
+      final nodeV = graph.node(nodeVId);
+      final nodeW = graph.node(nodeWId);
+      if (nodeV is NodeAttr && nodeW is NodeAttr) {
+        final oldOrder = util.compareByOldOrder(oldNodes, nodeV, nodeW);
+        if (oldOrder != 0) {
+          return oldOrder;
+        }
+      }
     }
     return !bias ? entryV.i - entryW.i : entryW.i - entryV.i;
   };

@@ -1,82 +1,105 @@
 import 'package:dart_dagre/src/graph/graph.dart';
-import 'package:dart_dagre/src/model/enums/acyclicer.dart';
+import 'package:dart_dagre/src/model/common.dart';
 import 'package:dart_dagre/src/util/util.dart';
-import 'package:dart_dagre/src/util/list_util.dart';
 
 import 'greedy_fas.dart';
-import 'model/props.dart';
 
-void run(Graph g) {
-  double Function(Edge) weightFn(Graph g2) {
+void run(LayoutGraph graph, [LayoutGraph? oldGraph]) {
+  double Function(Edge) weightFn(LayoutGraph g2) {
     return (e) {
-      return g2.edge2(e).getD(weightK);
+      return g2.edge(e)!.weight!;
     };
   }
 
-  List<Edge> fas = (g.label.acyclicer == Acyclicer.greedy ? greedyFAS(g, weightFn(g)) : dfsFAS(g));
+  List<Edge> fas = (graph.attr()?.acyclicer == Acyclicer.greedy
+      ? greedyFAS(graph, weightFn(graph))
+      : dfsFAS(graph, oldGraph));
   for (var e in fas) {
-    var label = g.edge2(e);
-    g.removeEdge2(e);
-    label[forwardNameK] = e.id;
-    label[reversedK] = true;
-    g.setEdge2(e.w, e.v, value: label, name: uniqueId("rev"));
+    final label = graph.edge(e)!;
+    graph.removeEdge(e);
+    label.forwardName = e.name;
+    label.reversed = true;
+    graph.setEdge(e.w, e.v, label, uniqueId("rev"));
   }
-
 }
 
-List<Edge> dfsFAS(Graph g) {
-  List<Edge> fas = [];
-  Map<String, bool> stack = {};
-  Map<String, bool> visited = {};
+List<Edge> dfsFAS(LayoutGraph g, [LayoutGraph? oldGraph]) {
+  final List<Edge> fas = [];
+  final Map<String, bool> stack = {};
+  final Map<String, bool> visited = {};
 
-  // dfs(v) {
-  //   if (visited.containsKey(v)) {
-  //     return;
-  //   }
-  //   visited[v] = true;
-  //   stack[v] = true;
-  //   g.outEdges(v)?.forEach((e) {
-  //     if (stack.containsKey(e.w)) {
-  //       fas.add(e);
-  //     } else {
-  //       dfs(e.w);
-  //     }
-  //   });
-  //   stack.remove(v);
-  // }
-
-  dfs(String v) {
-    List<String> s = [v];
-    while (s.isNotEmpty) {
-      var curr = s.removeLast();
-      if (visited.containsKey(v)) {
-        continue;
-      }
-      visited[curr] = true;
-      stack[v] = true;
-      g.outEdges(curr)?.eachRight((e, index) {
-        if (stack[e.w] == true) {
-          fas.add(e);
-        } else {
-          s.add(e.w);
-        }
-      });
-      stack.remove(curr);
+  void dfs(String v) {
+    if (visited.containsKey(v)) {
+      return;
     }
+    visited[v] = true;
+    stack[v] = true;
+    g.outEdges(v)?.forEach((e) {
+      if (stack.containsKey(e.w)) {
+        fas.add(e);
+      } else {
+        dfs(e.w);
+      }
+    });
+    stack.remove(v);
   }
-  g.nodes.forEach(dfs);
+
+  bool isReachedFromStartWithoutEdge(String node, Edge ignoredEdge) {
+    final localVisited = <String>{};
+
+    bool reverseDfs(String v) {
+      if (g.sources().contains(v)) {
+        return true;
+      }
+      localVisited.add(v);
+      for (var edge in g.inEdges(v) ?? <Edge>[]) {
+        if (edge.v == ignoredEdge.v && edge.w == ignoredEdge.w) {
+          continue;
+        }
+        if (localVisited.add(edge.v) && reverseDfs(edge.v)) {
+          return true;
+        }
+      }
+      return false;
+    }
+
+    return reverseDfs(node);
+  }
+
+  void dfsDynamic(String v) {
+    if (visited.containsKey(v)) {
+      return;
+    }
+    visited[v] = true;
+    stack[v] = true;
+    for (var edge in g.outEdges(v) ?? <Edge>[]) {
+      final oldSourceRank = oldGraph?.node(edge.v)?.rank;
+      final oldTargetRank = oldGraph?.node(edge.w)?.rank;
+      final reversesOldDirection = oldSourceRank != null && oldTargetRank != null && oldSourceRank > oldTargetRank;
+      if (stack.containsKey(edge.w) || (reversesOldDirection && isReachedFromStartWithoutEdge(edge.w, edge))) {
+        fas.add(edge);
+      } else {
+        dfsDynamic(edge.w);
+      }
+    }
+    stack.remove(v);
+  }
+
+  final dfsFn = oldGraph == null ? dfs : dfsDynamic;
+  g.sources().forEach(dfsFn);
+  g.nodes().forEach(dfsFn);
   return fas;
 }
 
-void undo(Graph g) {
-  for (var e in g.edges) {
-    var label = g.edge2(e);
-    if (label[reversedK] == true) {
-      g.removeEdge2(e);
-      var name = label.getS(forwardNameK);
-      label.remove(reversedK);
-      label.remove(forwardNameK);
-      g.setEdge2(e.w, e.v, value: label, name: name);
+void undo(LayoutGraph g) {
+  for (var e in g.edges()) {
+    final label = g.edge(e)!;
+    if (label.reversed == true) {
+      g.removeEdge(e);
+      final name = label.forwardName;
+      label.reversed = null;
+      label.forwardName = null;
+      g.setEdge(e.w, e.v, label, name);
     }
   }
 }

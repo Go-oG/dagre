@@ -1,32 +1,38 @@
-import 'package:dart_dagre/src/model/props.dart';
-import '../graph/graph.dart';
+import 'package:dart_dagre/src/model/common.dart';
+
 import '../util.dart' as util;
 import '../util/list_util.dart';
 import 'bk.dart';
 
-void position(Graph g2) {
-  Graph g = util.asNonCompoundGraph(g2);
+void position(LayoutGraph graph, [List<String>? corePath]) {
+  final g = util.asNonCompoundGraph(graph);
   positionY(g);
-  Map<String,double> list = positionX(g);
-  for(var item in list.entries){
-    var x=item.key;
-    var v=item.value;
-    g.node(x)[xK] = v;
+  Map<String, double> list = positionX(g, corePath);
+  for (var item in list.entries) {
+    var x = item.key;
+    var v = item.value;
+    g.node(x)?.x = v;
   }
 }
 
-void positionY(Graph g) {
-  List<List<String>> layering = util.buildLayerMatrix(g);
-  var rankSep = g.label.rankSep;
+void positionY(LayoutGraph g) {
+  final layering = util.buildLayerMatrix(g);
+  final rankSep = g.attr()!.rankSep!;
+  final rankAlign = g.attr()?.rankAlign;
+
   num prevY = 0;
   for (var layer in layering) {
-    var maxHeight = max<num>(List.from(layer.map((v) {
-          return g.node(v).getD(heightK);
-        }))) ??
-        0;
+    final maxHeight = max<num>(layer.map((v) => g.node(v)?.height ?? 0)) ?? 0;
 
     for (var v in layer) {
-      g.node(v)[yK] = prevY + maxHeight / 2;
+      final node = g.node(v)!;
+      if (rankAlign == RankAlign.top) {
+        node.y = prevY + node.height / 2;
+      } else if (rankAlign == RankAlign.bottom) {
+        node.y = prevY + maxHeight - node.height / 2;
+      } else {
+        node.y = prevY + maxHeight / 2;
+      }
     }
     prevY += maxHeight + rankSep;
   }

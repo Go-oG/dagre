@@ -1,101 +1,92 @@
-import 'package:dart_dagre/src/graph/graph.dart';
-import 'package:dart_dagre/src/model/enums/dummy.dart';
-import 'package:dart_dagre/src/model/props.dart';
+import 'package:dart_dagre/src/model/common.dart';
 import 'package:dart_dagre/src/util.dart' as util;
 import 'package:dart_dagre/src/util/list_util.dart';
 
+void run(LayoutGraph g) {
+  final root = util.addDummyNode(g, Dummy.root, NodeAttr(), "_root");
+  final Map<String, int> depths = _treeDepths(g);
+  final double height = max(depths.values)! - 1;
+  final double nodeSep = 2 * height + 1;
+  g.attr()!.nestingRoot = root;
 
-void run(Graph g) {
-  var root = util.addDummyNode(g, Dummy.root, Props(), "_root");
-  Map<String, int> depths = _treeDepths(g);
-  double height = max(depths.values)! - 1;
-  double nodeSep = 2 * height + 1;
-  g.label[nestingRootK] = root;
-
-  for (var e in g.edgesIterable) {
-    var p = g.edge2(e);
-    p[minLenK] = p.getD(minLenK) * nodeSep;
+  for (var e in g.edges()) {
+    var p = g.edge(e)!;
+    p.minLen = (p.minLen! * nodeSep);
   }
   double weight = _sumWeights(g) + 1;
-  g.children()?.forEach((child) {
+  g.children().forEach((child) {
     _dfs(g, root, nodeSep, weight, height, depths, child);
   });
 
-  g.label[nodeRankFactorK] = nodeSep;
+  g.attr()!.nodeRankFactor = nodeSep;
 }
 
-void _dfs(Graph g, String root, double nodeSep, double weight, double height, Map<String, int> depths, String v) {
+void _dfs(LayoutGraph g, String root, double nodeSep, double weight, double height, Map<String, int> depths, String v) {
   var children = g.children(v);
-  if (children == null || children.isEmpty) {
+  if (children.isEmpty) {
     if (v != root) {
-      g.setEdge2(root, v, value: {"weight": 0, "minLen": nodeSep}.toProps);
+      g.setEdge(root, v, EdgeAttr(weight: 0, minLen: nodeSep));
     }
     return;
   }
 
-  var top = util.addBorderNode(g, "_bt");
-  var bottom = util.addBorderNode(g, "_bb");
-  var label = g.node(v);
+  final top = util.addBorderNode(g, "_bt");
+  final bottom = util.addBorderNode(g, "_bb");
+  final label = g.node(v)!;
 
   g.setParent(top, v);
-  label[borderTopK] = top;
+  label.borderTop = top;
   g.setParent(bottom, v);
-  label[borderBottomK] = bottom;
+  label.borderBottom = bottom;
 
   for (var child in children) {
     _dfs(g, root, nodeSep, weight, height, depths, child);
-    var childNode = g.node(child);
-    String childTop = childNode[borderTopK] ?? child;
-    String childBottom = childNode[borderBottomK] ?? child;
-    var thisWeight = childNode[borderTopK] != null ? weight : 2 * weight;
-    double minlen = childTop != childBottom ? 1 : (height - depths[v]! + 1);
-    g.setEdge2(top, childTop, value: ({weightK: thisWeight, minLenK: minlen, nestingEdgeK: true}.toProps));
-    g.setEdge2(
-      childBottom,
-      bottom,
-      value: {weightK: thisWeight, minLenK: minlen, nestingEdgeK: true}.toProps,
-    );
+    final childNode = g.node(child)!;
+    final childTop = childNode.borderTop ?? child;
+    final childBottom = childNode.borderBottom ?? child;
+    final thisWeight = childNode.borderTop != null ? weight : 2 * weight;
+    final minlen = childTop != childBottom ? 1 : (height - depths[v]! + 1);
+    g.setEdge(top, childTop, EdgeAttr(weight: thisWeight, minLen: minlen.toDouble(), nestingEdge: true));
+    g.setEdge(childBottom, bottom, EdgeAttr(weight: thisWeight, minLen: minlen.toDouble(), nestingEdge: true));
   }
 
   if (g.parent(v) == null) {
-    g.setEdge2(root, top, value: {weightK: 0, minLenK: height + depths[v]!}.toProps);
+    g.setEdge(root, top, EdgeAttr(weight: 0, minLen: height + depths[v]!));
   }
 }
 
-Map<String, int> _treeDepths(Graph g) {
+Map<String, int> _treeDepths(LayoutGraph graph) {
   Map<String, int> depths = {};
-  List<String>? children=g.children();
-  int depth=1;
-  while (children != null && children.isNotEmpty) {
-    List<String> next=[];
-    for(var item in children){
-      depths[item]=depth;
-      List<String>? tmp = g.children(item);
-      if (tmp != null) {
-        next.addAll(tmp);
+
+  void dfs(String v, int depth) {
+    final children = graph.children(v);
+    if (children.isNotEmpty) {
+      for (var c in children) {
+        dfs(c, depth + 1);
       }
     }
-    children=next;
-    depth+=1;
+    depths[v] = depth;
   }
+
+  graph.children().forEach((e) => dfs(e, 1));
   return depths;
 }
 
-num _sumWeights(Graph g) {
-  return g.edges.reduce2<num>((acc, e) {
-    return e + (g.edge2(acc).getD(weightK));
+num _sumWeights(LayoutGraph g) {
+  return g.edges().reduce2<num>((acc, e) {
+    return e + g.edge(acc)!.weight!;
   }, 0);
 }
 
-void cleanup(Graph g) {
-  var graphLabel = g.label;
-  g.removeNode(graphLabel.getS(nestingRootK));
-  graphLabel.remove(nestingRootK);
+void cleanup(LayoutGraph g) {
+  final graphLabel = g.attr()!;
+  g.removeNode(graphLabel.nestingRoot!);
+  graphLabel.nestingRoot = null;
 
-  for (var e in g.edges) {
-    var edge = g.edge2(e);
-    if (edge.get2(nestingEdgeK) == true) {
-      g.removeEdge2(e);
+  for (var e in g.edges()) {
+    var edge = g.edge(e)!;
+    if (edge.nestingEdge == true) {
+      g.removeEdge(e);
     }
   }
 }

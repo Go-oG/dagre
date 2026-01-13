@@ -1,41 +1,48 @@
-import 'package:dart_dagre/src/model/graph_label.dart';
-import 'package:dart_dagre/src/model/props.dart';
 import '../graph/graph.dart';
-import '../model/enums/relationship.dart';
+import '../model/common.dart';
 import '../util/util.dart';
 
-Graph buildLayerGraph(Graph g, int rank, Relationship ship) {
-  String root = _createRootNode(g);
-  Graph result = Graph(isCompound: true);
-  GraphLabel gp = GraphLabel();
-  gp[rootK] = root;
-  result.label = gp;
-  result.setDefaultNodePropsFun((v) {
-    return g.nodeNull(v);
+class LayerGraphLabel {
+  String root;
+
+  LayerGraphLabel(this.root);
+}
+
+Graph<LayerGraphLabel, NodeAttr, EdgeAttr> buildLayerGraph(
+  LayoutGraph graph,
+  int rank,
+  Relationship ship, [
+  List<String>? nodesWithRank,
+]) {
+  nodesWithRank ??= graph.nodes().toList();
+
+  String root = _createRootNode(graph);
+  final result = Graph<LayerGraphLabel, NodeAttr, EdgeAttr>(compound: true);
+  result.setGraph(LayerGraphLabel(root));
+  result.setDefaultNodeLabel((v) {
+    return graph.node(v);
   });
 
-  for (var v in g.nodes) {
-    Props node = g.node(v);
-    String? parent = g.parent(v);
-    if (node.getI2(rankK) == rank ||
-        (node.getD2(minRankK) ?? double.nan) <= rank && rank <= (node.getD2(maxRankK) ?? double.nan)) {
+  for (var v in nodesWithRank) {
+    final label = graph.node(v)!;
+    String? parent = graph.parent(v);
+    if (label.rank == rank ||
+        (label.minRank != null && label.maxRank != null && label.minRank! <= rank && rank <= label.maxRank!)) {
       result.setNode(v);
       result.setParent(v, parent ?? root);
-      List<Edge> tmpList = (ship == Relationship.inEdges ? g.inEdges(v) : g.outEdges(v)) ?? [];
+      List<Edge> tmpList = (ship == Relationship.inEdges ? graph.inEdges(v) : graph.outEdges(v)) ?? [];
 
       for (var e in tmpList) {
         String u = e.v == v ? e.w : e.v;
-        Props? edge = result.edgeNull(u, v);
-        num weight = edge?.getD2(weightK) ?? 0;
-
-        Props ep = Props();
-        ep[weightK] = (g.edge2(e)).getD(weightK) + weight;
-        result.setEdge2(u, v, value: ep);
+        final edge = result.edge(u, v);
+        num weight = edge?.weight ?? 0;
+        result.setEdge(u, v, EdgeAttr()..weight = (graph.edge(e)!.weight! + weight));
       }
-      if (node.hasOwn(minRankK)) {
-        Props ps = Props();
-        ps[borderLeftK] = [node.get<List<dynamic>>(borderLeftK)[rank]];
-        ps[borderRightK] = [node.get<List<dynamic>>(borderRightK)[rank]];
+
+      if (label.minRank != null) {
+        final ps = NodeAttr();
+        ps.borderLeft = [label.borderLeft![rank]];
+        ps.borderRight = [label.borderRight![rank]];
         result.setNode(v, ps);
       }
     }

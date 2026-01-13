@@ -1,27 +1,37 @@
+import 'package:dart_dagre/src/model/common.dart';
 import 'package:dart_dagre/src/rank/util.dart' as ru;
-import '../graph/graph.dart';
-import '../model/enums/ranker.dart';
+
 import 'feasible_tree.dart' as ft;
 import 'network_simplex.dart';
 
-void rankFun(Graph g) {
-  Ranker ranker = g.label.ranker;
+void rankFun(LayoutGraph graph) {
+  final graphLabel = graph.attr();
+  final rankerFunction = graphLabel?.rankerFunction;
+
+  if (rankerFunction != null) {
+    rankerFunction(graph);
+    return;
+  }
+  final ranker = graphLabel?.ranker;
+  if (ranker == Ranker.none) {
+    return;
+  }
   if (ranker == Ranker.tightTree) {
-    _tightTreeRanker(g);
+    _tightTreeRanker(graph);
     return;
   }
   if (ranker == Ranker.longestPath) {
-    ru.longestPath(g);
+    ru.longestPath(graph);
     return;
   }
-  _networkSimplexRanker(g);
+  _networkSimplexRanker(graph);
 }
 
-void _tightTreeRanker(Graph g) {
+void _tightTreeRanker(LayoutGraph g) {
   ru.longestPath(g);
   ft.feasibleTree(g);
 }
 
-void _networkSimplexRanker(Graph g) {
+void _networkSimplexRanker(LayoutGraph g) {
   networkSimplex(g);
 }

@@ -1,68 +1,71 @@
-import 'package:dart_dagre/src/model/props.dart';
+import 'package:dart_dagre/src/model/common.dart';
 import 'package:dart_dagre/src/rank/util.dart';
-import 'package:dart_dagre/src/util/list_util.dart';
+
 import '../graph/graph.dart';
 
-Graph feasibleTree(Graph g) {
-  var t = Graph(isDirected: false);
-  var start = g.nodes[0];
-  int size = g.nodeCount;
-  t.setNode(start, Props());
-  Edge edge;
-  num delta;
-  while (tightTree(t, g) < size) {
-    edge = _findMinSlackEdge(t, g);
-    delta = t.hasNode(edge.v) ? slack(g, edge) : -slack(g, edge);
-    _shiftRanks(t, g, delta);
+Graph<Object, TreeNodeLabel, TreeEdgeLabel> feasibleTree(LayoutGraph graph) {
+  final tree = Graph<Object, TreeNodeLabel, TreeEdgeLabel>(directed: false);
+  final nodes = graph.nodes();
+  if (nodes.isEmpty) {
+    throw ArgumentError("Graph must have at least one node");
   }
-  return t;
+  final start = nodes.first;
+  final size = graph.nodeCount();
+  tree.setNode(start, TreeNodeLabel());
+
+  Edge? edge;
+  num delta;
+  while (tightTree(tree, graph) < size) {
+    edge = _findMinSlackEdge(tree, graph);
+    if (edge == null) {
+      break;
+    }
+
+    delta = tree.hasNode(edge.v) ? slack(graph, edge) : -slack(graph, edge);
+    _shiftRanks(tree, graph, delta);
+  }
+  return tree;
 }
 
-int tightTree(Graph t, Graph g) {
-  // dfs(String v) {
-  //   for (var e in (g.nodeEdges(v) ?? [])) {
-  //     var edgeV = e.v;
-  //     var w = (v == edgeV) ? e.w : edgeV;
-  //     if (!t.hasNode(w)) {
-  //       var vv = slack(g, e);
-  //       if (vv.isNaN || vv.toInt() == 0) {
-  //         t.setNode(w, Props());
-  //         t.setEdge2(v, w, value: Props());
-  //         dfs(w);
-  //       }
-  //     }
-  //   }
-  // }
+int tightTree(
+  Graph<Object, TreeNodeLabel, TreeEdgeLabel> tree,
+  LayoutGraph graph,
+) {
+  void dfs(String v) {
+    final nodeEdges = graph.nodeEdges(v);
+    if (nodeEdges == null) {
+      return;
+    }
 
-  dfs(String v) {
-    List<String> stack = [v];
-    while (stack.isNotEmpty) {
-      var curr = stack.removeLast();
-      g.nodeEdges(curr)?.eachRight((e, i) {
-        String edgeV = e.v, w = curr == edgeV ? e.w : edgeV;
-        if (!t.hasNode(w)) {
-          var vv = slack(g, e);
-          if (vv.isNaN || vv.toInt() == 0) {
-            t.setNode(w, Props());
-            t.setEdge2(curr, w, value: Props());
-            stack.add(w);
-          }
-        }
-      });
+    for (var e in nodeEdges) {
+      final edgeV = e.v;
+      final w = (v == edgeV) ? e.w : edgeV;
+      if (!tree.hasNode(w) && slack(graph, e) == 0) {
+        tree.setNode(w, TreeNodeLabel());
+        tree.setEdge(v, w, TreeEdgeLabel());
+        dfs(w);
+      }
     }
   }
-  t.nodes.forEach(dfs);
-  return t.nodeCount;
+
+  tree.nodes().forEach(dfs);
+  return tree.nodeCount();
 }
 
-Edge _findMinSlackEdge(Graph t, Graph g) {
-  var edges = g.edges;
+Edge? _findMinSlackEdge(
+  Graph<Object, TreeNodeLabel, TreeEdgeLabel> tree,
+  LayoutGraph graph,
+) {
+  final edges = graph.edges();
+  if (edges.isEmpty) {
+    return null;
+  }
 
   List<dynamic> acc = [double.infinity, null];
   for (var edge in edges) {
-    double edgeSlack = double.infinity;
-    if (t.hasNode(edge.v) != t.hasNode(edge.w)) {
-      edgeSlack = slack(g, edge);
+    num edgeSlack = double.infinity;
+    if (tree.hasNode(edge.v) != tree.hasNode(edge.w)) {
+      edgeSlack = slack(graph, edge);
     }
     if (edgeSlack < acc[0]) {
       acc = [edgeSlack, edge];
@@ -72,9 +75,27 @@ Edge _findMinSlackEdge(Graph t, Graph g) {
   return acc[1];
 }
 
-void _shiftRanks(Graph t, Graph g, num delta) {
-  for (var v in t.nodes) {
-    var rank = (g.node(v).getD2(rankK) ?? 0) + delta;
-    g.node(v)[rankK] = rank;
+void _shiftRanks(
+  Graph<Object, TreeNodeLabel, TreeEdgeLabel> tree,
+  LayoutGraph graph,
+  num delta,
+) {
+  for (var v in tree.nodes()) {
+    final node = graph.node(v)!;
+    node.rank = node.rank! + delta;
   }
+}
+
+class TreeNodeLabel {
+  num? low;
+  double? lim;
+  String? parent;
+
+  TreeNodeLabel({this.lim, this.low, this.parent});
+}
+
+class TreeEdgeLabel {
+  double? cutValue;
+
+  TreeEdgeLabel({this.cutValue});
 }
