@@ -1,5 +1,3 @@
-import 'dart:math';
-
 class _Unique {
   static final _Unique instance = _Unique._();
 
@@ -24,12 +22,15 @@ String uniqueId([String prefix = '']) {
 }
 
 List<int> range(int start, int end, [int step = 1]) {
-  int index = -1;
-  int length = max(((end - start) / step).ceil(), 0);
-  List<int> rl = List.filled(length, 0);
-  while ((length--) != 0) {
-    rl[++index] = start;
-    start += step;
+  if (step == 0) {
+    throw ArgumentError.value(step, 'step', 'must not be zero');
   }
-  return rl;
+  if ((step > 0 && start >= end) || (step < 0 && start <= end)) {
+    return <int>[];
+  }
+
+  final distance = step > 0 ? end - start : start - end;
+  final stepSize = step.abs();
+  final length = (distance + stepSize - 1) ~/ stepSize;
+  return List<int>.generate(length, (index) => start + index * step);
 }

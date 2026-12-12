@@ -40,13 +40,17 @@ List<OrderEntry> resolveConflicts(
       return entry.indegree == 0;
     }),
   );
-  return _doResolveConflicts(sourceSet);
+  return _doResolveConflicts(sourceSet, mappedEntries.values);
 }
 
 typedef _ResolveFun = void Function(MappedEntry);
 
-List<OrderEntry> _doResolveConflicts(List<MappedEntry> sourceSet) {
+List<OrderEntry> _doResolveConflicts(
+  List<MappedEntry> sourceSet,
+  Iterable<MappedEntry> allEntries,
+) {
   List<MappedEntry> entries = [];
+  final processed = <MappedEntry>{};
 
   _ResolveFun handleIn(MappedEntry vEntry) {
     return (MappedEntry uEntry) {
@@ -73,8 +77,16 @@ List<OrderEntry> _doResolveConflicts(List<MappedEntry> sourceSet) {
   while (sourceSet.isNotEmpty) {
     var entry = sourceSet.removeLast();
     entries.add(entry);
+    processed.add(entry);
     entry.inList.reverseSelf().forEach(handleIn(entry));
     entry.out.forEach(handleOut(entry));
+  }
+
+  // 约束图出现环时没有可处理的源节点，保留剩余节点避免布局层丢失
+  for (final entry in allEntries) {
+    if (!processed.contains(entry) && entry.merged != true) {
+      entries.add(entry);
+    }
   }
 
   return entries
@@ -107,7 +119,7 @@ void _mergeEntries(MappedEntry target, MappedEntry source) {
   }
 
   target.vs = source.vs.concat(target.vs);
-  target.barycenter = sum / weight;
+  target.barycenter = weight == 0 ? null : sum / weight;
   target.weight = weight.toDouble();
   target.i = math.min(source.i, target.i);
   source.merged = true;

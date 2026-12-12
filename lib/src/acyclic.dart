@@ -27,6 +27,7 @@ List<Edge> dfsFAS(LayoutGraph g, [LayoutGraph? oldGraph]) {
   final List<Edge> fas = [];
   final Map<String, bool> stack = {};
   final Map<String, bool> visited = {};
+  final sourceNodes = g.sources().toSet();
 
   void dfs(String v) {
     if (visited.containsKey(v)) {
@@ -48,12 +49,14 @@ List<Edge> dfsFAS(LayoutGraph g, [LayoutGraph? oldGraph]) {
     final localVisited = <String>{};
 
     bool reverseDfs(String v) {
-      if (g.sources().contains(v)) {
+      if (sourceNodes.contains(v)) {
         return true;
       }
       localVisited.add(v);
       for (var edge in g.inEdges(v) ?? <Edge>[]) {
-        if (edge.v == ignoredEdge.v && edge.w == ignoredEdge.w) {
+        if (edge.v == ignoredEdge.v &&
+            edge.w == ignoredEdge.w &&
+            edge.name == ignoredEdge.name) {
           continue;
         }
         if (localVisited.add(edge.v) && reverseDfs(edge.v)) {
@@ -75,8 +78,13 @@ List<Edge> dfsFAS(LayoutGraph g, [LayoutGraph? oldGraph]) {
     for (var edge in g.outEdges(v) ?? <Edge>[]) {
       final oldSourceRank = oldGraph?.node(edge.v)?.rank;
       final oldTargetRank = oldGraph?.node(edge.w)?.rank;
-      final reversesOldDirection = oldSourceRank != null && oldTargetRank != null && oldSourceRank > oldTargetRank;
-      if (stack.containsKey(edge.w) || (reversesOldDirection && isReachedFromStartWithoutEdge(edge.w, edge))) {
+      final reversesOldDirection =
+          oldSourceRank != null &&
+          oldTargetRank != null &&
+          oldSourceRank > oldTargetRank;
+      if (stack.containsKey(edge.w) ||
+          (reversesOldDirection &&
+              isReachedFromStartWithoutEdge(edge.w, edge))) {
         fas.add(edge);
       } else {
         dfsDynamic(edge.w);

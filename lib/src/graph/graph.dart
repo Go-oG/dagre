@@ -149,15 +149,17 @@ class Graph<GL, NL, EL> {
         _children!.remove(name);
       }
 
-      for (final e in (_in[name] ?? const {}).keys.toList()) {
-        removeEdgeById(e);
+      final incidentEdgeIds = <String>{
+        ...?_in[name]?.keys,
+        ...?_out[name]?.keys,
+      };
+      for (final e in incidentEdgeIds) {
+        if (_edgeObjs.containsKey(e)) {
+          removeEdgeById(e);
+        }
       }
       _in.remove(name);
       _preds.remove(name);
-
-      for (final e in (_out[name] ?? const {}).keys.toList()) {
-        removeEdgeById(e);
-      }
       _out.remove(name);
       _sucs.remove(name);
 

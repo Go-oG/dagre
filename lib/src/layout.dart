@@ -17,17 +17,27 @@ import 'graph/graph.dart';
 import 'model/common.dart';
 import 'order/index.dart';
 
-final Expando<_PreviousLayout> _previousLayouts = Expando<_PreviousLayout>('dagrePreviousLayout');
+final Expando<_PreviousLayout> _previousLayouts = Expando<_PreviousLayout>(
+  'dagrePreviousLayout',
+);
 
 abstract class DagreLayout {
   DagreLayout._();
 
-  static T layout<T extends LayoutGraph>(T graph, {LayoutOptions config = const LayoutOptions(), Object? stateKey}) {
+  static T layout<T extends LayoutGraph>(
+    T graph, {
+    LayoutOptions config = const LayoutOptions(),
+    Object? stateKey,
+  }) {
     _recursiveClusterLayout(graph, config, stateKey ?? graph);
     return graph;
   }
 
-  static String? _topLevelChildOf(LayoutGraph graph, String node, String cluster) {
+  static String? _topLevelChildOf(
+    LayoutGraph graph,
+    String node,
+    String cluster,
+  ) {
     String? current = node;
     while (current != null) {
       if (graph.parent(current) == cluster) {
@@ -40,17 +50,27 @@ abstract class DagreLayout {
 
   static List<String> _allDescendants(LayoutGraph graph, String nodeId) {
     final result = <String>[];
-    final queue = graph.children(nodeId).where((child) => child != nodeId).toList();
-    while (queue.isNotEmpty) {
-      final current = queue.removeAt(0);
+    final queue = graph
+        .children(nodeId)
+        .where((child) => child != nodeId)
+        .toList();
+    for (var index = 0; index < queue.length; index++) {
+      final current = queue[index];
       result.add(current);
       queue.addAll(graph.children(current).where((child) => child != current));
     }
     return result;
   }
 
-  static void _recursiveClusterLayout(LayoutGraph graph, LayoutOptions config, [Object? stateKey]) {
-    final clusterNodes = graph.nodes().where((node) => graph.children(node).isNotEmpty).toList();
+  static void _recursiveClusterLayout(
+    LayoutGraph graph,
+    LayoutOptions config, [
+    Object? stateKey,
+  ]) {
+    final clusterNodes = graph
+        .nodes()
+        .where((node) => graph.children(node).isNotEmpty)
+        .toList();
     final clusterBounds = <String, _ClusterBounds>{};
 
     for (var clusterId in clusterNodes) {
@@ -72,7 +92,9 @@ abstract class DagreLayout {
       for (var childId in children) {
         subgraph.setNode(childId, graph.node(childId)!.copy());
         final parent = graph.parent(childId);
-        if (parent != null && parent != clusterId && children.contains(parent)) {
+        if (parent != null &&
+            parent != clusterId &&
+            children.contains(parent)) {
           subgraph.setParent(childId, parent);
         }
       }
@@ -116,7 +138,12 @@ abstract class DagreLayout {
         maxX = 0;
         maxY = 0;
       }
-      clusterBounds[clusterId] = _ClusterBounds(minX: minX, minY: minY, maxX: maxX, maxY: maxY);
+      clusterBounds[clusterId] = _ClusterBounds(
+        minX: minX,
+        minY: minY,
+        maxX: maxX,
+        maxY: maxY,
+      );
       clusterNode.clusterSubgraph = subgraph;
     }
 
@@ -124,30 +151,39 @@ abstract class DagreLayout {
     for (var clusterId in clusterNodes) {
       final node = graph.node(clusterId)!;
       if (node.rankDir != null && clusterBounds.containsKey(clusterId)) {
-        rawClusterMap[clusterId] = graph.children(clusterId).where((child) => child != clusterId).toList();
+        rawClusterMap[clusterId] = graph
+            .children(clusterId)
+            .where((child) => child != clusterId)
+            .toList();
       }
     }
-    final allDirectChildren = rawClusterMap.values.expand((value) => value).toSet();
+    final allDirectChildren = rawClusterMap.values
+        .expand((value) => value)
+        .toSet();
     final clusterChildrenMap = <String, List<String>>{};
     for (var clusterId in rawClusterMap.keys) {
       if (!allDirectChildren.contains(clusterId)) {
         clusterChildrenMap[clusterId] = _allDescendants(graph, clusterId);
       }
     }
-    final allIsolatedChildren = clusterChildrenMap.values.expand((children) => children).toSet();
+    final allIsolatedChildren = clusterChildrenMap.values
+        .expand((children) => children)
+        .toSet();
+    final isolatedChildOwners = <String, String>{};
+    for (final entry in clusterChildrenMap.entries) {
+      for (final child in entry.value) {
+        isolatedChildOwners[child] = entry.key;
+      }
+    }
 
     String topLevelNode(String id) {
-      for (var entry in clusterChildrenMap.entries) {
-        if (entry.value.contains(id)) {
-          return entry.key;
-        }
-      }
-      return id;
+      return isolatedChildOwners[id] ?? id;
     }
 
     final savedEdges = <_SavedEdge>[];
     for (var edge in graph.edges()) {
-      if (allIsolatedChildren.contains(edge.v) || allIsolatedChildren.contains(edge.w)) {
+      if (allIsolatedChildren.contains(edge.v) ||
+          allIsolatedChildren.contains(edge.w)) {
         savedEdges.add(_SavedEdge(edge, graph.edge(edge)!));
       }
     }
@@ -168,11 +204,17 @@ abstract class DagreLayout {
         if (childNode == null) {
           continue;
         }
-        removedNodes.add(_RemovedNode(childId, childNode, savedParents[childId]));
+        removedNodes.add(
+          _RemovedNode(childId, childNode, savedParents[childId]),
+        );
         graph.removeNode(childId);
       }
       final removedEdges = savedEdges
-          .where((saved) => children.contains(saved.edge.v) || children.contains(saved.edge.w))
+          .where(
+            (saved) =>
+                children.contains(saved.edge.v) ||
+                children.contains(saved.edge.w),
+          )
           .toList();
       final bounds = clusterBounds[clusterId]!;
       isolatedClusters.add(
@@ -287,7 +329,9 @@ abstract class DagreLayout {
     }
   }
 
-  static LayoutGraph _buildLayoutGraph(Graph<GraphAttr, NodeAttr, EdgeAttr> inputGraph) {
+  static LayoutGraph _buildLayoutGraph(
+    Graph<GraphAttr, NodeAttr, EdgeAttr> inputGraph,
+  ) {
     var g = LayoutGraph(multigraph: true, compound: true);
     var graph = inputGraph.attr()!;
     final label = GraphAttr(
@@ -314,7 +358,11 @@ abstract class DagreLayout {
 
     for (var v in inputGraph.nodes()) {
       var node = inputGraph.node(v)!;
-      var np = NodeAttr(width: node.width, height: node.height, rank: node.rank);
+      var np = NodeAttr(
+        width: node.width,
+        height: node.height,
+        rank: node.rank,
+      );
       g.setNode(v, np);
       g.setParent(v, inputGraph.parent(v));
     }
@@ -326,7 +374,11 @@ abstract class DagreLayout {
     return g;
   }
 
-  static _PreviousLayout _runLayout(LayoutGraph g, LayoutOptions config, [_PreviousLayout? previous]) {
+  static _PreviousLayout _runLayout(
+    LayoutGraph g,
+    LayoutOptions config, [
+    _PreviousLayout? previous,
+  ]) {
     final oldGraph = config.useDynamic ? previous?.graph : null;
     final oldNodes = config.useDynamic ? previous?.rawNodes : null;
     _makeSpaceForEdgeLabels(g);
@@ -356,7 +408,9 @@ abstract class DagreLayout {
     coordinate_system.adjust(g);
     position(g, config.corePath);
     _positionSelfEdges(g);
-    final rawNodes = <String, NodeAttr>{for (var nodeId in g.nodes()) nodeId: g.node(nodeId)!.copy()};
+    final rawNodes = <String, NodeAttr>{
+      for (var nodeId in g.nodes()) nodeId: g.node(nodeId)!.copy(),
+    };
     _removeBorderNodes(g);
     normalize.undo(g);
     _fixupEdgeLabelCoords(g);
@@ -368,7 +422,10 @@ abstract class DagreLayout {
     return _PreviousLayout(g, rawNodes);
   }
 
-  static void _updateInputGraph(Graph<GraphAttr, NodeAttr, EdgeAttr> inputGraph, LayoutGraph layoutGraph) {
+  static void _updateInputGraph(
+    Graph<GraphAttr, NodeAttr, EdgeAttr> inputGraph,
+    LayoutGraph layoutGraph,
+  ) {
     for (var v in inputGraph.nodes()) {
       var inputLabel = inputGraph.node(v)!;
       var layoutLabel = layoutGraph.node(v)!;
@@ -454,9 +511,9 @@ abstract class DagreLayout {
 
   static void _translateGraph(LayoutGraph g) {
     var minX = double.maxFinite;
-    double maxX = 0;
+    double maxX = double.negativeInfinity;
     var minY = double.maxFinite;
-    double maxY = 0;
+    double maxY = double.negativeInfinity;
     var graphLabel = g.attr()!;
     var marginX = graphLabel.marginX!;
     var marginY = graphLabel.marginY!;
@@ -523,8 +580,19 @@ abstract class DagreLayout {
         p1 = points[0];
         p2 = points.last;
       }
-      points.insert(0, util.intersectRect(GraphRect(nodeV.x!, nodeV.y!, nodeV.width, nodeV.height), p1));
-      points.add(util.intersectRect(GraphRect(nodeW.x!, nodeW.y!, nodeW.width, nodeW.height), p2));
+      points.insert(
+        0,
+        util.intersectRect(
+          GraphRect(nodeV.x!, nodeV.y!, nodeV.width, nodeV.height),
+          p1,
+        ),
+      );
+      points.add(
+        util.intersectRect(
+          GraphRect(nodeW.x!, nodeW.y!, nodeW.width, nodeW.height),
+          p2,
+        ),
+      );
     }
   }
 
@@ -533,7 +601,8 @@ abstract class DagreLayout {
       var edge = g.edge(e)!;
       var xValue = edge.x;
       if (xValue != null) {
-        if (edge.labelPos == LabelPosition.left || edge.labelPos == LabelPosition.right) {
+        if (edge.labelPos == LabelPosition.left ||
+            edge.labelPos == LabelPosition.right) {
           edge.width = edge.width! - edge.labelOffset!;
         }
 
@@ -625,7 +694,12 @@ abstract class DagreLayout {
   }
 
   static void _positionSelfEdges(LayoutGraph g) {
-    List<Point> selfEdgePoints(double x, double y, double width, double height) {
+    List<Point> selfEdgePoints(
+      double x,
+      double y,
+      double width,
+      double height,
+    ) {
       final dx = width / 2;
       final dy = height / 2;
       return <Point>[
@@ -687,7 +761,12 @@ class _ClusterBounds {
   final double maxX;
   final double maxY;
 
-  const _ClusterBounds({required this.minX, required this.minY, required this.maxX, required this.maxY});
+  const _ClusterBounds({
+    required this.minX,
+    required this.minY,
+    required this.maxX,
+    required this.maxY,
+  });
 
   double get width => maxX - minX;
   double get height => maxY - minY;
